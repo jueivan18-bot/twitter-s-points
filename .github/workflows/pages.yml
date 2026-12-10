@@ -1,0 +1,47 @@
+name: 观潮快照同步与发布
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '8,28,48 4,10,16,22 * * *'
+    - cron: '18 0-3,5-9,11-15,17-21,23 * * *'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: guanchao-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: unzip -nq guanchao-release.zip
+      - name: 拉取公开快照
+        id: sync
+        continue-on-error: true
+        run: python3 tools/sync.py
+      - name: 保存完整快照
+        if: steps.sync.outcome == 'success'
+        run: |
+          git add site/data
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m '同步公开观点'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: publish
+      - name: 报告数据同步失败
+        if: steps.sync.outcome == 'failure'
+        run: exit 1
