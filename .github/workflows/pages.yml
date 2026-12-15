@@ -4,8 +4,8 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '8,28,48 4,10,16,22 * * *'
-    - cron: '18 0-3,5-9,11-15,17-21,23 * * *'
+    # UTC. Check the public reader at +8, +28, +48 minutes for each Beijing 3h slot.
+    - cron: '8,28,48 1,4,7,10,13,16,19,22 * * *'
 permissions:
   contents: write
   actions: read
@@ -24,15 +24,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - run: unzip -nq guanchao-release.zip
+      - name: 解压程序，保留分支上的公开存档
+        run: unzip -oq guanchao-release.zip site/index.html site/favicon.svg site/.nojekyll site/site.js site/site.css tools/sync.py
       - name: 拉取公开快照
         id: sync
         continue-on-error: true
         run: python3 tools/sync.py
+      - name: 上游不可用时沿用最近快照并提示同步失败
+        if: steps.sync.outcome == 'failure'
+        run: python3 tools/sync.py --offline
       - name: 保存完整快照
         if: steps.sync.outcome == 'success'
         run: |
-          git add site/data
+          git add -- site/data/*.json
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m '同步公开观点'
             git push origin HEAD:main
@@ -52,6 +56,10 @@ jobs:
           exit 1
       - uses: actions/deploy-pages@v5
         id: publish
+      - name: 读回校验主站和备用站的截止时间及版本
+        env:
+          PAGES_URL: ${{ steps.publish.outputs.page_url }}
+        run: python3 tools/sync.py --verify "$PAGES_URL"
       - name: 报告数据同步失败
         if: steps.sync.outcome == 'failure'
         run: exit 1
